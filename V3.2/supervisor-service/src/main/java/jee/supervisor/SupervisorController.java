@@ -1,11 +1,9 @@
 package jee.supervisor;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 @RestController
 @RequestMapping("/api/supervisor")
@@ -13,9 +11,11 @@ public class SupervisorController {
 
     public static final int FREE = -1;
     private final Map<Integer, Integer> forks = new HashMap<>();
+    private final int forkCount;
 
-    public SupervisorController() {
-        for (int i = 1; i <= 5; i++) {
+    public SupervisorController(@Value("${supervisor.fork-count:5}") int forkCount) {
+        this.forkCount = forkCount;
+        for (int i = 1; i <= forkCount; i++) {
             forks.put(i, FREE);
         }
     }
@@ -28,7 +28,6 @@ public class SupervisorController {
 
         if (forks.getOrDefault(leftFork, -2) == FREE && forks.getOrDefault(rightFork, -2) == FREE) {
 
-            // Temps d'attente pour simuler la course
             try { Thread.sleep(15); } catch (InterruptedException ignored) {}
 
             forks.put(leftFork, philosopherId);
@@ -58,7 +57,7 @@ public class SupervisorController {
 
     @PostMapping("/reset")
     public synchronized void reset() {
-        for (int i = 1; i <= 5; i++) {
+        for (int i = 1; i <= forkCount; i++) {
             forks.put(i, FREE);
         }
     }
@@ -66,6 +65,6 @@ public class SupervisorController {
 
     @GetMapping("/state")
     public synchronized Map<Integer, Integer> getState() {
-        return forks;
+        return new HashMap<>(forks);
     }
 }
