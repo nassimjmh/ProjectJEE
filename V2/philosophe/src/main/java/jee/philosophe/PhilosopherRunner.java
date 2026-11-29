@@ -46,21 +46,16 @@ public class PhilosopherRunner implements CommandLineRunner {
             try {
                 while (true) {
                     think();
-
                     sendEvent("HUNGRY");
 
-                    System.out.println("Gauche");
-                    eat(leftFork);
-
-                    System.out.println("Droite");
-                    eat(rightFork);
+                    takeFork(leftFork);
+                    takeFork(rightFork);
 
                     sendEvent("EATING");
-                    Thread.sleep((long) (Math.random() * 2000 + 1000));
+                    eat();
 
-                    restTemplate.postForObject(supervisorUrl + "/fork/" + leftFork + "/release?philosopherId=" + philosopherId, null, Void.class);
-                    restTemplate.postForObject(supervisorUrl + "/fork/" + rightFork + "/release?philosopherId=" + philosopherId, null, Void.class);
-
+                    releaseFork(leftFork);
+                    releaseFork(rightFork);
                     sendEvent("DONE");
                 }
             } catch (InterruptedException e) {
@@ -70,6 +65,10 @@ public class PhilosopherRunner implements CommandLineRunner {
     }
 
     private void think() throws InterruptedException {
+        Thread.sleep((long) (Math.random() * 2000 + 1000));
+    }
+
+    private void eat() throws InterruptedException {
         Thread.sleep((long) (Math.random() * 2000 + 1000));
     }
 
@@ -83,11 +82,9 @@ public class PhilosopherRunner implements CommandLineRunner {
         }
     }
 
-    private void eat(int forkId) throws InterruptedException {
-
+    private void takeFork(int forkId) throws InterruptedException {
         boolean hasFork = false;
         while (!hasFork) {
-
             Boolean isAvailable = false;
             try {
                 isAvailable = restTemplate.getForObject(
@@ -115,6 +112,18 @@ public class PhilosopherRunner implements CommandLineRunner {
             if (!hasFork) {
                 Thread.sleep(100);
             }
+        }
+    }
+
+    private void releaseFork(int forkId) {
+        try {
+            restTemplate.postForObject(
+                    supervisorUrl + "/fork/" + forkId + "/release?philosopherId=" + philosopherId,
+                    null,
+                    Void.class
+            );
+        } catch (Exception e) {
+            System.err.println("Erreur lors de la libération : " + e.getMessage());
         }
     }
 }

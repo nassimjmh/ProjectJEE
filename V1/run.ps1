@@ -18,13 +18,13 @@ $philosopherJar = (Get-ChildItem "$root\philosophe\target\*.jar" | Select-Object
 
 $processes = @()
 try {
-    $processes += Start-Process java -ArgumentList "-jar", $monitorJar -WindowStyle Hidden -PassThru `
+    $processes += Start-Process java -ArgumentList "-jar", "`"$monitorJar`"" -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput "$logs\monitor.out" -RedirectStandardError "$logs\monitor.err"
     Start-Sleep -Seconds 8
 
     foreach ($i in 1..$N) {
         $port = 8080 + $i
-        $processes += Start-Process java -ArgumentList "-jar", $philosopherJar, "--server.port=$port" -WindowStyle Hidden -PassThru `
+        $processes += Start-Process java -ArgumentList "-jar", "`"$philosopherJar`"", "--server.port=$port" -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput "$logs\philosophe$i.out" -RedirectStandardError "$logs\philosophe$i.err"
     }
 
