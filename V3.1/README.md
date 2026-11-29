@@ -54,10 +54,6 @@ Dans IntelliJ : dupliquer une configuration `PhilosopheApplicationV3.1 (x)`, met
 
 ## Tests
 
-`SupervisorTests` (sans réseau) démontre la faille :
+`SupervisorTests` (sans réseau) démontre la faille : deux voisins, P1 (fourchettes 1 et 2) et P2 (fourchettes 2 et 3), demandent au même instant. Les deux obtiennent la fourchette 2 et mangent en même temps.
 
-- la course : deux voisins obtiennent en même temps la fourchette qu'ils partagent ;
-- plus de 2 philosophes sur 5 mangent en même temps ;
-- la libération et la configuration du nombre de fourchettes.
-
-Les deux premiers tests **réussissent quand la faille existe** : ils prouvent le défaut de cette version.
+Ce test **réussit quand la faille existe** : il prouve le défaut de cette version. Le même scénario est repris en V3.2, où un seul des deux voisins obtient la fourchette.
