@@ -15,10 +15,10 @@ public class PhilosopheApplication {
 
     @Bean
     public RestTemplate restTemplate() {
-        // Délais courts : un pair injoignable ne doit pas bloquer indéfiniment (retransmission ensuite).
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(1000);
         factory.setReadTimeout(3000);
         return new RestTemplate(factory);
     }
+
 }

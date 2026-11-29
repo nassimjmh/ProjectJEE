@@ -1,58 +1,50 @@
 package jee.monitor;
 
 import org.springframework.web.bind.annotation.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
-import java.util.*;
-
-/**
- * Moniteur purement passif : il observe les évènements, il ne décide de rien.
- * Il vérifie l'exclusion mutuelle (aucune fourchette utilisée par deux philosophes) et mesure l'équité.
- */
 @RestController
 @RequestMapping("/api/monitor")
 public class MonitorController {
 
+    private static final int RECENT_EVENTS = 20;
+
     private final List<Event> history = new ArrayList<>();
-    private final List<String> violations = new ArrayList<>();
-    private final Map<Integer, Integer> forkOwner = new HashMap<>();      // fourchette -> philosophe qui mange
-    private final Map<Integer, Long> hungrySince = new HashMap<>();
+    private final Map<Integer, Event> lastEvent = new TreeMap<>();
     private final Map<Integer, Integer> meals = new TreeMap<>();
-    private final Map<Integer, Long> maxWaitMs = new TreeMap<>();
-    private final Map<Integer, Long> totalWaitMs = new TreeMap<>();
+    private final Map<Integer, Integer> forkUsers = new HashMap<>();
+    private final List<String> violations = new ArrayList<>();
 
     @PostMapping("/event")
     public synchronized void receiveEvent(@RequestBody Event event) {
-        event.setReceivedAt(System.currentTimeMillis());
         history.add(event);
-        int p = event.getPhilosopherId();
-        List<Integer> forks = parseForks(event.getDetail());
-
-        switch (event.getState()) {
-            case "HUNGRY" -> hungrySince.put(p, event.getReceivedAt());
-            case "EATING" -> {
-                for (int f : forks) {
-                    Integer owner = forkOwner.put(f, p);
-                    if (owner != null && owner != p) {
-                        String v = "VIOLATION : fourchette F" + f + " utilisée par P" + owner + " ET P" + p
-                                + " (horloge " + event.getLogicalClock() + ")";
-                        violations.add(v);
-                        System.err.println(v);
-                    }
-                }
-                Long since = hungrySince.remove(p);
-                if (since != null) {
-                    long wait = event.getReceivedAt() - since;
-                    meals.merge(p, 1, Integer::sum);
-                    maxWaitMs.merge(p, wait, Math::max);
-                    totalWaitMs.merge(p, wait, Long::sum);
+        lastEvent.put(event.philosopherId(), event);
+        if ("EATING".equals(event.state())) {
+            for (int fork : event.forks()) {
+                Integer user = forkUsers.put(fork, event.philosopherId());
+                if (user != null && user != event.philosopherId()) {
+                    String violation = "Fourchette " + fork + " utilisée par P" + user + " et P" + event.philosopherId();
+                    violations.add(violation);
+                    System.err.println("VIOLATION : " + violation);
                 }
             }
-            case "DONE" -> forks.forEach(f -> forkOwner.remove(f, p));
-            default -> { }
         }
-        System.out.println("Reçu - Philosophe: " + p + " | État: " + event.getState()
-                + " | Horloge: " + event.getLogicalClock()
-                + (event.getDetail() == null || event.getDetail().isEmpty() ? "" : " | " + event.getDetail()));
+        if ("DONE".equals(event.state())) {
+            meals.merge(event.philosopherId(), 1, Integer::sum);
+            for (int fork : event.forks()) {
+                forkUsers.remove(fork, event.philosopherId());
+            }
+        }
+        System.out.println("Reçu - Philosophe: " + event.philosopherId()
+                + " | État: " + event.state()
+                + " | Fourchettes: " + event.forks()
+                + " | Horloge: " + event.logicalClock());
     }
 
     @GetMapping("/history")
@@ -65,32 +57,27 @@ public class MonitorController {
         return new ArrayList<>(violations);
     }
 
-    /** Équité : nombre de repas et temps d'attente (HUNGRY -> EATING) par philosophe. */
-    @GetMapping("/stats")
-    public synchronized Map<String, Object> stats() {
-        Map<Integer, Map<String, Object>> perPhilosopher = new TreeMap<>();
-        for (int p : meals.keySet()) {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("meals", meals.get(p));
-            m.put("avgWaitMs", totalWaitMs.get(p) / meals.get(p));
-            m.put("maxWaitMs", maxWaitMs.get(p));
-            perPhilosopher.put(p, m);
+    @GetMapping("/state")
+    public synchronized Map<String, Object> getState() {
+        List<Map<String, Object>> philosophers = new ArrayList<>();
+        for (Event e : lastEvent.values()) {
+            Map<String, Object> p = new LinkedHashMap<>();
+            p.put("id", e.philosopherId());
+            p.put("state", e.state());
+            p.put("forks", e.forks());
+            p.put("logicalClock", e.logicalClock());
+            p.put("meals", meals.getOrDefault(e.philosopherId(), 0));
+            philosophers.add(p);
         }
-        Map<String, Object> res = new LinkedHashMap<>();
-        res.put("violations", violations.size());
-        res.put("philosophers", perPhilosopher);
-        return res;
-    }
+        List<Event> recent = new ArrayList<>(
+                history.subList(Math.max(0, history.size() - RECENT_EVENTS), history.size()));
+        Collections.reverse(recent);
 
-    private static List<Integer> parseForks(String detail) {
-        List<Integer> res = new ArrayList<>();
-        if (detail == null) return res;
-        int i = detail.indexOf("forks=");
-        if (i < 0) return res;
-        String s = detail.substring(i + 6).split(" ")[0];
-        for (String x : s.split(",")) {
-            try { res.add(Integer.parseInt(x.trim())); } catch (NumberFormatException ignored) { }
-        }
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("philosophers", philosophers);
+        res.put("recent", recent);
+        res.put("totalEvents", history.size());
+        res.put("violations", new ArrayList<>(violations));
         return res;
     }
 }

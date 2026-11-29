@@ -1,51 +1,100 @@
-# V3.3 – Protocole distribué par jetons (sans superviseur)
+# V3.3 - Protocole distribué par jetons
 
-N microservices philosophes Spring Boot (5 par défaut, ports 8081..8085) + un moniteur **passif** (port 8080) qui
-observe et vérifie, sans jamais décider de quoi que ce soit.
+Il n'y a plus de superviseur. N philosophes (un microservice Spring Boot chacun) se partagent N fourchettes en s'envoyant des messages HTTP. Le philosophe Pi gère la fourchette Fi : au départ, il détient son **jeton**, qui est le droit exclusif de l'utiliser. Un jeton est unique, donc une fourchette ne peut pas servir à deux philosophes en même temps. Le moniteur ne fait qu'observer.
 
-## Protocole (`philosophe/.../distributed/DistributedProtocolService`)
+## Protocole (`TokenService`)
 
-| Élément | Choix |
+- **Choix des fourchettes** : pour chaque repas, Pi demande sa fourchette Fi et une autre fourchette tirée au hasard. Il n'y a pas de contrainte de voisinage.
+- **Demande** : Pi incrémente son horloge de Lamport et envoie `REQUEST(id, horloge, fourchettes)` à tous les autres. Chacun la mémorise.
+- **Priorité** : la demande la plus ancienne passe en premier, c'est-à-dire la plus petite horloge. À horloge égale, le plus petit id gagne.
+- **Transfert** : un philosophe qui détient un jeton et ne mange pas avec cette fourchette l'envoie à la demande la plus ancienne qui la veut, la sienne comprise. Si c'est la sienne, il le garde. La règle est appliquée à chaque message reçu et à chaque fin de repas.
+- **Repas** : Pi mange quand il a les deux jetons. À la fin, il envoie `DONE` à tous, et ses jetons partent vers les demandes en attente.
+- **Horloge de Lamport** : à chaque demande reçue, `horloge = max(locale, reçue) + 1`. Une nouvelle demande est donc datée après toutes celles déjà vues.
+
+## Interblocage et famine
+
+- **Pas d'interblocage** : la demande la plus ancienne est prioritaire chez tous les détenteurs de ses deux jetons. Ils les lui envoient tous, au pire après la fin d'un repas en cours. Personne ne garde un jeton en attendant l'autre face à une demande plus ancienne : il n'y a pas d'attente circulaire.
+- **Pas de famine** : la date d'une demande ne change pas, et les nouvelles demandes sont datées après elle. Il n'y a donc qu'un nombre fini de demandes à servir avant elle : chaque philosophe finit par manger.
+
+## Délais et retransmission
+
+- `RestTemplate` a un délai de connexion de 1 s et un délai de lecture de 3 s.
+- Chaque message (REQUEST, DONE, jeton) est envoyé dans un thread à part, et renvoyé toutes les 500 ms tant que le destinataire n'a pas répondu. Un philosophe pas encore démarré reçoit donc les demandes dès qu'il démarre.
+- Un message peut arriver deux fois sans conséquence :
+  - une demande reçue deux fois remplace la même demande ;
+  - une demande qui arrive après son DONE est ignorée ;
+  - chaque jeton porte un **numéro de version**, augmenté à chaque transfert : un jeton reçu avec une version déjà vue est ignoré. Sans ce numéro, un jeton renvoyé après un délai dépassé pourrait exister en double.
+
+## Concurrence
+
+Le serveur web traite plusieurs messages en même temps (un thread par requête). Comme en V3.2, toutes les méthodes qui lisent ou modifient l'état (jetons, demandes, horloge) sont `synchronized`. Les appels HTTP partent dans d'autres threads, hors du verrou. Le philosophe affamé attend ses jetons avec `wait()`, et `notifyAll()` le réveille quand un jeton arrive.
+
+## Limites
+
+- **Panne franche** : si un philosophe s'arrête, les jetons qu'il détient disparaissent avec lui. Les demandes qui portent sur ces fourchettes restent bloquées, et les autres philosophes réessaient sans fin de lui envoyer leurs messages.
+- **Redémarrage** : un philosophe qui redémarre recrée son jeton. S'il ne l'avait plus, le jeton existe alors en double. Il faut donc relancer tout le monde ensemble.
+- Ces deux points relèvent de la gestion des pannes (Resilience4j, partie DevOps).
+
+## Lancement en une commande (un seul terminal)
+
+Depuis le dossier `V3.3/`, dans PowerShell, copier-coller :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\run.ps1 -N 5
+```
+
+`run.ps1` a été généré par IA pour faciliter le lancement du programme sur Windows (il n'est pas nécessaire au projet, IntelliJ suffit).
+
+`-N` est le nombre de philosophes et de fourchettes (5 par défaut). Le script compile les deux modules, lance le moniteur et les N philosophes, puis attend. **Ctrl+C arrête tout.** Tableau de bord : http://localhost:8080/
+
+Les sorties de chaque service sont écrites dans `V3.3/logs/` (dossier généré par le script, non versionné).
+
+## Lancement avec IntelliJ
+
+1. Utiliser le JDK `openjdk-21`.
+2. Lancer la configuration **PhilosophesV3.3 x5** : elle démarre le moniteur et 5 philosophes.
+3. Ouvrir le tableau de bord : http://localhost:8080/
+
+## Ports
+
+| Service | Port |
 |---|---|
-| Jetons | Un jeton unique par fourchette ; Pi détient le jeton de Fi au départ. Seul le détenteur peut utiliser la fourchette : **exclusion mutuelle par construction**. |
-| Attribution des 2 fourchettes | Pi réclame Fi + une seconde fourchette quelconque Fj, avec `j = ((i-1 + 1 + (repas mod (N-1))) mod N) + 1` (aucune contrainte de voisinage, toutes les fourchettes circulent). |
-| Demande | `POST /api/philosopher/request` diffusée à tous : `(from, ts, forks)`. `ts` = horloge de Lamport. Chacun la mémorise. |
-| Priorité | `(ts, id)` : ordre total, la plus ancienne gagne. |
-| Transfert | Un détenteur qui ne mange pas avec la fourchette f envoie le jeton (`POST /token`) à la demande **la plus prioritaire** portant sur f (la sienne comprise). Réévalué à chaque message reçu et à chaque fin de repas. |
-| Repas | Quand Pi détient ses 2 jetons. À la fin : `POST /done` diffusé (la demande est oubliée), les jetons partent vers les demandes en attente. |
-| Retransmission | REQUEST rediffusée toutes les `philosopher.retransmit-ms` tant que le philosophe a faim ; envois REQUEST / DONE / TOKEN réessayés si le pair est injoignable. Tout est idempotent (dédoublonnage par `(from, ts)`, `lastDone` ignore une REQUEST arrivée après son DONE). |
-| Concurrence | Tout l'état est protégé par un verrou ; les appels HTTP se font hors verrou, de façon asynchrone. |
+| Moniteur | 8080 |
+| Philosophe i | 8080 + i (8081, 8082, ...) |
 
-### Interblocage
-Impossible : la demande la plus ancienne R0 est la plus prioritaire pour chacun de ses jetons chez tous les
-détenteurs, donc tous les lui cèdent (au pire après la fin d'un repas en cours, qui est fini). Un philosophe qui a
-déjà un jeton le cède à une demande plus ancienne, il n'y a donc pas d'attente circulaire (contrairement à
-« je prends une fourchette puis j'attends l'autre »).
+L'identifiant d'un philosophe est déduit de son port. `--philosopher.id=X` reste possible pour le forcer.
 
-### Famine / équité
-Impossible : la priorité d'une demande est figée et l'horloge de Lamport garantit qu'une nouvelle demande est plus
-récente que toutes celles déjà vues. Il n'y a donc qu'un nombre fini de demandes plus anciennes : service FIFO global,
-attente bornée.
+## Changer le nombre de philosophes
 
-### Limites assumées
-- Pas de tolérance aux pannes franches : un jeton perdu avec un philosophe qui tombe est perdu.
-- Si une réponse HTTP d'un transfert de jeton est perdue alors que le jeton est arrivé, l'émetteur peut le réémettre ;
-  le récepteur le signale par `ANOMALIE : jeton reçu en double` dans ses logs (non observé dans les tests).
+Chaque philosophe doit connaître N, pour savoir à qui envoyer ses demandes : `--philosopher.count=N --server.port=808X`.
 
-## Lancer
-Config IntelliJ « PhilosophesV3.3 x5 » (moniteur + 5 philosophes), ou à la main :
-```
-java -jar monitor-service/target/*.jar
-java -jar philosophe/target/*.jar --philosopher.id=1 --server.port=8081   # idem 2..5 / 8082..8085
-```
+Dans IntelliJ : dupliquer une configuration `PhilosopheApplicationV3.3 (x)`, mettre `--server.port=8086 --philosopher.count=6` dans *Program arguments*, et ajouter `--philosopher.count=6` aux cinq autres. Pour que tout démarre ensemble, ajouter la nouvelle configuration à **PhilosophesV3.3 x5**.
 
-## Analyse des traces
-- Logs de chaque philosophe : `[Pi | t=horloge]` DEMANDE / MÉMORISE / ENVOIE jeton / REÇOIT jeton / MANGE / DONE.
-- `GET :8080/api/monitor/history` : tous les évènements avec horloge logique.
-- `GET :8080/api/monitor/violations` : doit être `[]` (le moniteur signale si une fourchette est utilisée par deux
-  philosophes en même temps).
-- `GET :8080/api/monitor/stats` : repas, attente moyenne et max par philosophe (équité).
-- `GET :808i/api/philosopher/state` : état interne (jetons détenus, demandes connues).
+## API d'un philosophe (`/api/philosopher`)
 
-Test réalisé (5 philosophes, 45 s, demandes simultanées) : **0 violation**, 9–10 repas par philosophe,
-attente max ≈ 4 s, aucun jeton dupliqué.
+- `POST /request` : recevoir une demande `{ philosopherId, timestamp, forks }`
+- `POST /done` : recevoir la fin d'un repas (même corps que la demande)
+- `POST /token` : recevoir un jeton `{ fork, version }`
+- `GET /state` : horloge, jetons détenus, demandes mémorisées
+
+## API du moniteur (`/api/monitor`)
+
+- `GET /` : tableau de bord
+- `GET /state` : état de chaque philosophe, derniers événements, violations
+- `GET /history` : tous les événements reçus
+- `GET /violations` : fourchettes utilisées par deux philosophes à la fois (doit rester vide)
+
+Le moniteur reçoit les fourchettes avec chaque événement EATING et DONE. S'il voit un EATING sur une fourchette qu'un autre n'a pas encore rendue (DONE), il enregistre une violation.
+
+## Traces
+
+Chaque philosophe écrit ses étapes dans sa console : `P3 demande [3, 5] (horloge 5)`, `P3 reçoit le jeton F5`, `P3 a les jetons [3, 5] et mange`, `P3 donne le jeton F5 à P5`.
+
+Essai réalisé avec 5 philosophes pendant environ 45 s, tous démarrés presque en même temps : **0 violation**, 5 à 6 repas par philosophe.
+
+## Tests
+
+`TokenServiceTests` (sans réseau) vérifie la règle de transfert. P1 a faim, et donc une demande en cours :
+
+- une demande plus récente de P3 sur F1 arrive : P1 garde F1 ;
+- une demande plus ancienne de P2 sur F1 arrive : P1 cède F1.
