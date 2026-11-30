@@ -12,7 +12,8 @@ class TokenServiceTests {
 
     @Test
     void testTokenGoesToOldestRequest() throws InterruptedException {
-        TokenService p1 = new TokenService(1, 18081, 18080, 5, "http://localhost:18080/api/monitor/event", new RestTemplate());
+        TokenService p1 = new TokenService(1, 18081, 18080, 5, "localhost",
+                "http://localhost:18080/api/monitor/event", new RestTemplate());
 
         Thread hungryP1 = new Thread(() -> {
             try {

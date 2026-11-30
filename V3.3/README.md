@@ -55,6 +55,24 @@ Les sorties de chaque service sont écrites dans `V3.3/logs/` (dossier généré
 2. Lancer la configuration **PhilosophesV3.3 x5** : elle démarre le moniteur et 5 philosophes.
 3. Ouvrir le tableau de bord : http://localhost:8080/
 
+## Lancement avec Docker
+
+Chaque service a un `Dockerfile` (image `eclipse-temurin:21-jre`, comme au TP1) qui copie le jar construit par Maven. Le `docker-compose.yml` lance le moniteur et 5 philosophes, chacun dans son conteneur.
+
+Depuis le dossier `V3.3/`, Docker Desktop démarré :
+
+```powershell
+cd monitor-service; .\mvnw.cmd clean package -DskipTests; cd ..
+cd philosophe; .\mvnw.cmd clean package -DskipTests; cd ..
+docker compose up -d --build
+```
+
+Tableau de bord : http://localhost:8080/. Pour suivre un philosophe : `docker logs -f philosophe3`. Pour tout arrêter : `docker compose down`.
+
+Dans Docker, `localhost` désigne le conteneur lui-même. Les philosophes s'appellent donc par le nom de leur conteneur : `PHILOSOPHER_PEER_HOST=philosophe{id}` donne `philosophe1`, `philosophe2`, etc. Le moniteur est joint par `MONITOR_URL=http://monitor:8080/...`. Hors Docker, `philosopher.peer-host` vaut `localhost`. Chaque philosophe garde son propre port (`SERVER_PORT=808i`), donc son id est toujours déduit du port.
+
+Essai réalisé avec `docker compose` pendant environ 50 s : **0 violation**, 7 à 8 repas par philosophe, aucune erreur dans les logs.
+
 ## Ports
 
 | Service | Port |

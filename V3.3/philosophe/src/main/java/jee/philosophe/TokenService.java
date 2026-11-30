@@ -18,6 +18,7 @@ public class TokenService {
     private final int philosopherId;
     private final int philosopherCount;
     private final int basePort;
+    private final String peerHost;
     private final String monitorUrl;
     private final RestTemplate restTemplate;
 
@@ -33,11 +34,13 @@ public class TokenService {
             @Value("${server.port:8081}") int serverPort,
             @Value("${philosopher.base-port:8080}") int basePort,
             @Value("${philosopher.count:5}") int philosopherCount,
+            @Value("${philosopher.peer-host:localhost}") String peerHost,
             @Value("${monitor.url}") String monitorUrl,
             RestTemplate restTemplate) {
         this.philosopherId = configuredId > 0 ? configuredId : serverPort - basePort;
         this.philosopherCount = philosopherCount;
         this.basePort = basePort;
+        this.peerHost = peerHost;
         this.monitorUrl = monitorUrl;
         this.restTemplate = restTemplate;
         tokens.add(philosopherId);
@@ -161,7 +164,8 @@ public class TokenService {
     }
 
     private void sendInBackground(int peer, String path, Object message) {
-        String url = "http://localhost:" + (basePort + peer) + "/api/philosopher" + path;
+        String host = peerHost.replace("{id}", String.valueOf(peer));
+        String url = "http://" + host + ":" + (basePort + peer) + "/api/philosopher" + path;
         Thread sender = new Thread(() -> {
             while (true) {
                 try {

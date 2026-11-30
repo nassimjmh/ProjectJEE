@@ -1,0 +1,66 @@
+services:
+  monitor:
+    build: ./monitor-service
+    container_name: monitor
+    ports:
+      - "8080:8080"
+
+  philosophe1:
+    build: ./philosophe
+    container_name: philosophe1
+    ports:
+      - "8081:8081"
+    environment:
+      SERVER_PORT: 8081
+      PHILOSOPHER_PEER_HOST: "philosophe{id}"
+      MONITOR_URL: http://monitor:8080/api/monitor/event
+    depends_on:
+      - monitor
+
+  philosophe2:
+    build: ./philosophe
+    container_name: philosophe2
+    ports:
+      - "8082:8082"
+    environment:
+      SERVER_PORT: 8082
+      PHILOSOPHER_PEER_HOST: "philosophe{id}"
+      MONITOR_URL: http://monitor:8080/api/monitor/event
+    depends_on:
+      - monitor
+
+  philosophe3:
+    build: ./philosophe
+    container_name: philosophe3
+    ports:
+      - "8083:8083"
+    environment:
+      SERVER_PORT: 8083
+      PHILOSOPHER_PEER_HOST: "philosophe{id}"
+      MONITOR_URL: http://monitor:8080/api/monitor/event
+    depends_on:
+      - monitor
+
+  philosophe4:
+    build: ./philosophe
+    container_name: philosophe4
+    ports:
+      - "8084:8084"
+    environment:
+      SERVER_PORT: 8084
+      PHILOSOPHER_PEER_HOST: "philosophe{id}"
+      MONITOR_URL: http://monitor:8080/api/monitor/event
+    depends_on:
+      - monitor
+
+  philosophe5:
+    build: ./philosophe
+    container_name: philosophe5
+    ports:
+      - "8085:8085"
+    environment:
+      SERVER_PORT: 8085
+      PHILOSOPHER_PEER_HOST: "philosophe{id}"
+      MONITOR_URL: http://monitor:8080/api/monitor/event
+    depends_on:
+      - monitor
