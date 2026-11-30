@@ -7,6 +7,8 @@ $root = $PSScriptRoot
 $logs = Join-Path $root "logs"
 New-Item -ItemType Directory -Force $logs | Out-Null
 
+docker compose -f "$root\docker-compose.yml" up -d --wait kafka
+
 foreach ($module in "monitor-service", "philosophe") {
     Push-Location (Join-Path $root $module)
     & .\mvnw.cmd -q package -DskipTests

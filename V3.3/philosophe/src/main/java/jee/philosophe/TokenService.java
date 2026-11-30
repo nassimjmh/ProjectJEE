@@ -19,8 +19,8 @@ public class TokenService {
     private final int philosopherCount;
     private final int basePort;
     private final String peerHost;
-    private final String monitorUrl;
     private final RestTemplate restTemplate;
+    private final EventPublisher eventPublisher;
 
     private long logicalClock = 0;
     private boolean eating = false;
@@ -35,14 +35,14 @@ public class TokenService {
             @Value("${philosopher.base-port:8080}") int basePort,
             @Value("${philosopher.count:5}") int philosopherCount,
             @Value("${philosopher.peer-host:localhost}") String peerHost,
-            @Value("${monitor.url}") String monitorUrl,
-            RestTemplate restTemplate) {
+            RestTemplate restTemplate,
+            EventPublisher eventPublisher) {
         this.philosopherId = configuredId > 0 ? configuredId : serverPort - basePort;
         this.philosopherCount = philosopherCount;
         this.basePort = basePort;
         this.peerHost = peerHost;
-        this.monitorUrl = monitorUrl;
         this.restTemplate = restTemplate;
+        this.eventPublisher = eventPublisher;
         tokens.add(philosopherId);
         tokenVersions.put(philosopherId, 0L);
     }
@@ -190,11 +190,7 @@ public class TokenService {
         synchronized (this) {
             clock = ++logicalClock;
         }
-        try {
-            restTemplate.postForObject(monitorUrl, new Event(philosopherId, state, clock, forks), Void.class);
-        } catch (Exception e) {
-            System.err.println("Impossible de joindre le moniteur : " + e.getMessage());
-        }
+        eventPublisher.publish(new Event(philosopherId, state, clock, forks));
     }
 
     public synchronized boolean hasToken(int fork) {

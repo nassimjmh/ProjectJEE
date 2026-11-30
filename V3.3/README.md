@@ -29,6 +29,24 @@ Il n'y a plus de superviseur. N philosophes (un microservice Spring Boot chacun)
 
 Le serveur web traite plusieurs messages en même temps (un thread par requête). Comme en V3.2, toutes les méthodes qui lisent ou modifient l'état (jetons, demandes, horloge) sont `synchronized`. Les appels HTTP partent dans d'autres threads, hors du verrou. Le philosophe affamé attend ses jetons avec `wait()`, et `notifyAll()` le réveille quand un jeton arrive.
 
+## Événements vers le moniteur : Kafka
+
+Le protocole entre philosophes reste en HTTP, comme le sujet l'impose. Les **événements** (HUNGRY, EATING, DONE) passent eux par Kafka, comme au TP3 :
+
+- le philosophe les publie en JSON dans le topic `philosopher-events` (`EventPublisher`, `KafkaTemplate<String, String>`, clé = id du philosophe) ;
+- le moniteur les lit avec `@KafkaListener` (`KafkaEventListener`, groupe `monitor`).
+
+Ce que ça change :
+
+- **Moniteur arrêté** : les événements attendent dans le topic. Au redémarrage, le moniteur reprend là où il s'était arrêté (offset du groupe `monitor`). Avant, avec un `POST`, ils étaient perdus.
+- **Philosophe découplé** : il n'a plus besoin de connaître l'adresse du moniteur, seulement celle de Kafka.
+- **Ordre** : le topic n'a qu'une partition, donc le moniteur lit les événements dans l'ordre où Kafka les a reçus. Le philosophe attend l'accusé de réception de son DONE (`send(...).get()`) avant de rendre ses jetons. Le DONE est donc toujours dans le topic avant le EATING du philosophe suivant, et le moniteur ne voit pas de fausse violation.
+- Si Kafka est injoignable, l'événement est abandonné au bout de 3 s et un message d'erreur s'affiche. Le protocole, lui, continue.
+
+Kafka tourne dans Docker. Il est joignable sur `localhost:9092` depuis le PC (IntelliJ, `run.ps1`) et sur `kafka:19092` depuis les autres conteneurs.
+
+Essai réalisé avec `docker compose` : 64 événements en 40 s, 0 violation. Le moniteur est ensuite arrêté 15 s (`docker stop monitor`) puis relancé : il reprend la lecture du topic là où il s'était arrêté et reçoit aussi les événements publiés pendant son arrêt (92 événements en 25 s), toujours 0 violation et aucune erreur côté philosophes.
+
 ## Limites
 
 - **Panne franche** : si un philosophe s'arrête, les jetons qu'il détient disparaissent avec lui. Les demandes qui portent sur ces fourchettes restent bloquées, et les autres philosophes réessaient sans fin de lui envoyer leurs messages.
@@ -45,19 +63,20 @@ powershell -ExecutionPolicy Bypass -File .\run.ps1 -N 5
 
 `run.ps1` a été généré par IA pour faciliter le lancement du programme sur Windows (il n'est pas nécessaire au projet, IntelliJ suffit).
 
-`-N` est le nombre de philosophes et de fourchettes (5 par défaut). Le script compile les deux modules, lance le moniteur et les N philosophes, puis attend. **Ctrl+C arrête tout.** Tableau de bord : http://localhost:8080/
+`-N` est le nombre de philosophes et de fourchettes (5 par défaut). Le script démarre Kafka dans Docker (Docker Desktop doit être lancé), compile les deux modules, lance le moniteur et les N philosophes, puis attend. **Ctrl+C arrête tout.** Tableau de bord : http://localhost:8080/
 
 Les sorties de chaque service sont écrites dans `V3.3/logs/` (dossier généré par le script, non versionné).
 
 ## Lancement avec IntelliJ
 
 1. Utiliser le JDK `openjdk-21`.
-2. Lancer la configuration **PhilosophesV3.3 x5** : elle démarre le moniteur et 5 philosophes.
-3. Ouvrir le tableau de bord : http://localhost:8080/
+2. Démarrer Kafka : `docker compose up -d kafka` depuis `V3.3/`.
+3. Lancer la configuration **PhilosophesV3.3 x5** : elle démarre le moniteur et 5 philosophes.
+4. Ouvrir le tableau de bord : http://localhost:8080/
 
 ## Lancement avec Docker
 
-Chaque service a un `Dockerfile` (image `eclipse-temurin:21-jre`, comme au TP1) qui copie le jar construit par Maven. Le `docker-compose.yml` lance le moniteur et 5 philosophes, chacun dans son conteneur.
+Chaque service a un `Dockerfile` (image `eclipse-temurin:21-jre`, comme au TP1) qui copie le jar construit par Maven. Le `docker-compose.yml` lance Kafka, le moniteur et 5 philosophes, chacun dans son conteneur. Le moniteur et les philosophes attendent que Kafka soit prêt (`healthcheck`).
 
 Depuis le dossier `V3.3/`, Docker Desktop démarré :
 
@@ -69,9 +88,8 @@ docker compose up -d --build
 
 Tableau de bord : http://localhost:8080/. Pour suivre un philosophe : `docker logs -f philosophe3`. Pour tout arrêter : `docker compose down`.
 
-Dans Docker, `localhost` désigne le conteneur lui-même. Les philosophes s'appellent donc par le nom de leur conteneur : `PHILOSOPHER_PEER_HOST=philosophe{id}` donne `philosophe1`, `philosophe2`, etc. Le moniteur est joint par `MONITOR_URL=http://monitor:8080/...`. Hors Docker, `philosopher.peer-host` vaut `localhost`. Chaque philosophe garde son propre port (`SERVER_PORT=808i`), donc son id est toujours déduit du port.
+Dans Docker, `localhost` désigne le conteneur lui-même. Les philosophes s'appellent donc par le nom de leur conteneur : `PHILOSOPHER_PEER_HOST=philosophe{id}` donne `philosophe1`, `philosophe2`, etc. Kafka est joint par `SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:19092`. Hors Docker, `philosopher.peer-host` vaut `localhost`. Chaque philosophe garde son propre port (`SERVER_PORT=808i`), donc son id est toujours déduit du port.
 
-Essai réalisé avec `docker compose` pendant environ 50 s : **0 violation**, 7 à 8 repas par philosophe, aucune erreur dans les logs.
 
 ## Ports
 
@@ -79,6 +97,7 @@ Essai réalisé avec `docker compose` pendant environ 50 s : **0 violation**, 7 
 |---|---|
 | Moniteur | 8080 |
 | Philosophe i | 8080 + i (8081, 8082, ...) |
+| Kafka | 9092 (depuis le PC), 19092 (entre conteneurs) |
 
 L'identifiant d'un philosophe est déduit de son port. `--philosopher.id=X` reste possible pour le forcer.
 
@@ -102,7 +121,7 @@ Dans IntelliJ : dupliquer une configuration `PhilosopheApplicationV3.3 (x)`, met
 - `GET /history` : tous les événements reçus
 - `GET /violations` : fourchettes utilisées par deux philosophes à la fois (doit rester vide)
 
-Le moniteur reçoit les fourchettes avec chaque événement EATING et DONE. S'il voit un EATING sur une fourchette qu'un autre n'a pas encore rendue (DONE), il enregistre une violation.
+Le moniteur reçoit les événements par Kafka. `POST /api/monitor/event` existe toujours, pour en envoyer un à la main. Chaque événement EATING et DONE contient les fourchettes. S'il voit un EATING sur une fourchette qu'un autre n'a pas encore rendue (DONE), il enregistre une violation.
 
 ## Traces
 
