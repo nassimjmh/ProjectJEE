@@ -1,7 +1,8 @@
 package jee.philosophe;
 
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import io.github.resilience4j.retry.RetryRegistry;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.client.RestTemplate;
 
 import java.util.List;
 
@@ -17,7 +18,13 @@ class TokenServiceTests {
             public void publish(Event event) {
             }
         };
-        TokenService p1 = new TokenService(1, 18081, 18080, 5, "localhost", new RestTemplate(), noMonitor);
+        PeerClient noNetwork = new PeerClient(null, RetryRegistry.ofDefaults(), CircuitBreakerRegistry.ofDefaults()) {
+            @Override
+            public boolean send(int peer, String url, Object message) {
+                return true;
+            }
+        };
+        TokenService p1 = new TokenService(1, 18081, 18080, 5, "localhost", 60000, noNetwork, noMonitor);
 
         Thread hungryP1 = new Thread(() -> {
             try {

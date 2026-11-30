@@ -2,7 +2,6 @@ package jee.philosophe;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -19,7 +18,8 @@ public class TokenService {
     private final int philosopherCount;
     private final int basePort;
     private final String peerHost;
-    private final RestTemplate restTemplate;
+    private final long maxWaitMs;
+    private final PeerClient peerClient;
     private final EventPublisher eventPublisher;
 
     private long logicalClock = 0;
@@ -35,13 +35,15 @@ public class TokenService {
             @Value("${philosopher.base-port:8080}") int basePort,
             @Value("${philosopher.count:5}") int philosopherCount,
             @Value("${philosopher.peer-host:localhost}") String peerHost,
-            RestTemplate restTemplate,
+            @Value("${philosopher.max-wait-ms:15000}") long maxWaitMs,
+            PeerClient peerClient,
             EventPublisher eventPublisher) {
         this.philosopherId = configuredId > 0 ? configuredId : serverPort - basePort;
         this.philosopherCount = philosopherCount;
         this.basePort = basePort;
         this.peerHost = peerHost;
-        this.restTemplate = restTemplate;
+        this.maxWaitMs = maxWaitMs;
+        this.peerClient = peerClient;
         this.eventPublisher = eventPublisher;
         tokens.add(philosopherId);
         tokenVersions.put(philosopherId, 0L);
@@ -55,7 +57,7 @@ public class TokenService {
         return List.of(philosopherId, otherFork);
     }
 
-    public void acquire() throws InterruptedException {
+    public boolean acquire() throws InterruptedException {
         Request request;
         synchronized (this) {
             logicalClock++;
@@ -66,14 +68,28 @@ public class TokenService {
         sendEvent("HUNGRY", request.forks());
         broadcast("/request", request);
 
+        long deadline = System.currentTimeMillis() + maxWaitMs;
+        boolean hasForks;
         synchronized (this) {
-            while (!tokens.containsAll(request.forks())) {
-                wait();
+            while (!tokens.containsAll(request.forks()) && System.currentTimeMillis() < deadline) {
+                wait(Math.max(1, deadline - System.currentTimeMillis()));
             }
-            eating = true;
+            hasForks = tokens.containsAll(request.forks());
+            if (hasForks) {
+                eating = true;
+            } else {
+                withdraw(request);
+            }
+        }
+
+        if (!hasForks) {
+            System.out.println("P" + philosopherId + " attend depuis plus de " + maxWaitMs + " ms : il abandonne sa demande " + request.forks());
+            sendEvent("GAVE_UP", request.forks());
+            return false;
         }
         System.out.println("P" + philosopherId + " a les jetons " + request.forks() + " et mange");
         sendEvent("EATING", request.forks());
+        return true;
     }
 
     public void release() {
@@ -85,11 +101,15 @@ public class TokenService {
 
         synchronized (this) {
             eating = false;
-            requests.remove(philosopherId);
-            finishedRequests.put(philosopherId, request.timestamp());
-            broadcast("/done", request);
-            giveTokens();
+            withdraw(request);
         }
+    }
+
+    private void withdraw(Request request) {
+        requests.remove(philosopherId);
+        finishedRequests.put(philosopherId, request.timestamp());
+        broadcast("/done", request);
+        giveTokens();
     }
 
     public synchronized void receiveRequest(Request request) {
@@ -167,22 +187,22 @@ public class TokenService {
         String host = peerHost.replace("{id}", String.valueOf(peer));
         String url = "http://" + host + ":" + (basePort + peer) + "/api/philosopher" + path;
         Thread sender = new Thread(() -> {
-            while (true) {
-                try {
-                    restTemplate.postForObject(url, message, Void.class);
-                    return;
-                } catch (Exception e) {
-                    System.err.println("P" + peer + " injoignable (" + path + "), nouvel essai dans 500 ms");
-                }
-                try {
-                    Thread.sleep(500);
-                } catch (InterruptedException e) {
-                    return;
-                }
+            if (!peerClient.send(peer, url, message)) {
+                peerUnreachable(peer, message);
             }
         });
         sender.setDaemon(true);
         sender.start();
+    }
+
+    private synchronized void peerUnreachable(int peer, Object message) {
+        requests.remove(peer);
+        if (message instanceof Token token) {
+            tokens.add(token.fork());
+            System.out.println("P" + philosopherId + " reprend le jeton F" + token.fork() + " : P" + peer + " est injoignable");
+        }
+        giveTokens();
+        notifyAll();
     }
 
     private void sendEvent(String state, List<Integer> forks) {

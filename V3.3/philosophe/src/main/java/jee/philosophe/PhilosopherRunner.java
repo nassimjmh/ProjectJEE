@@ -23,9 +23,10 @@ public class PhilosopherRunner implements CommandLineRunner {
             try {
                 while (true) {
                     think();
-                    tokenService.acquire();
-                    eat();
-                    tokenService.release();
+                    if (tokenService.acquire()) {
+                        eat();
+                        tokenService.release();
+                    }
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

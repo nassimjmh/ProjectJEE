@@ -19,7 +19,7 @@ Il n'y a plus de superviseur. N philosophes (un microservice Spring Boot chacun)
 ## Délais et retransmission
 
 - `RestTemplate` a un délai de connexion de 1 s et un délai de lecture de 3 s.
-- Chaque message (REQUEST, DONE, jeton) est envoyé dans un thread à part, et renvoyé toutes les 500 ms tant que le destinataire n'a pas répondu. Un philosophe pas encore démarré reçoit donc les demandes dès qu'il démarre.
+- Chaque message (REQUEST, DONE, jeton) est envoyé dans un thread à part, par `PeerClient`. En cas d'échec, il est renvoyé grâce au Retry de Resilience4j : jusqu'à 10 essais, à 1 s d'intervalle (voir « Pannes » plus bas). Un philosophe qui démarre un peu plus tard reçoit donc quand même les demandes.
 - Un message peut arriver deux fois sans conséquence :
   - une demande reçue deux fois remplace la même demande ;
   - une demande qui arrive après son DONE est ignorée ;
@@ -47,11 +47,29 @@ Kafka tourne dans Docker. Il est joignable sur `localhost:9092` depuis le PC (In
 
 Essai réalisé avec `docker compose` : 64 événements en 40 s, 0 violation. Le moniteur est ensuite arrêté 15 s (`docker stop monitor`) puis relancé : il reprend la lecture du topic là où il s'était arrêté et reçoit aussi les événements publiés pendant son arrêt (92 événements en 25 s), toujours 0 violation et aucune erreur côté philosophes.
 
+## Pannes : Resilience4j
+
+Comme au TP5, on se demande ce qui se passe quand un philosophe devient indisponible ou très lent. Trois mécanismes :
+
+1. **Retry et CircuitBreaker** (`PeerClient`, dépendance `resilience4j-spring-boot3`). Chaque envoi vers un autre philosophe passe par un Retry et un CircuitBreaker **propres à ce philosophe** (`philosophe1`, `philosophe2`...). Ils sont configurés dans `application.properties` avec les valeurs du TP5 :
+   - Retry : 10 essais, 1 s d'attente entre deux essais ;
+   - CircuitBreaker : fenêtre de 5 appels, ouverture à 50 % d'échecs, 10 s en OPEN, 2 appels de test en HALF_OPEN.
+
+   Si P3 tombe, le disjoncteur `philosophe3` s'ouvre chez les autres : les envois vers P3 échouent tout de suite, sans encombrer le réseau. Les envois vers les autres philosophes ne sont pas touchés, puisque chacun a son propre disjoncteur. Les changements d'état s'affichent dans la console : `Disjoncteur vers philosophe3 : State transition from CLOSED to OPEN`.
+
+2. **Message non délivré** : quand les essais sont épuisés, le message n'est jamais arrivé. L'envoyeur oublie alors la demande du philosophe injoignable, pour ne plus lui donner de jetons. Si le message était un jeton, il le reprend.
+
+3. **Délai maximal d'attente** (`philosopher.max-wait-ms`, 15 s) : un philosophe qui attend ses jetons depuis plus de 15 s retire sa demande (DONE) et envoie l'événement `GAVE_UP` au moniteur. Il repense, puis refait une demande avec une autre fourchette tirée au hasard. Il ne bloque donc pas les autres en gardant ses jetons pour une fourchette perdue.
+
+Essai réalisé avec `docker compose` : après 35 s, `philosophe3` est arrêté (`docker stop philosophe3`). Les 4 autres continuent de manger : de 3 ou 4 repas chacun avant la panne à 17 ou 18 repas 80 s plus tard, avec **0 violation**. Le disjoncteur vers `philosophe3` passe à OPEN, puis alterne HALF_OPEN / OPEN toutes les 10 s. Dès le premier envoi raté, la demande de P3 a été oubliée : aucun jeton ne lui a été envoyé après sa panne. Dans cet essai, la reprise de jeton et l'abandon après 15 s n'ont pas eu à servir.
+
+Le même essai, **avant** l'ajout de l'oubli de la demande (Retry, CircuitBreaker et délai seuls), avait perdu des jetons envoyés à P3 après sa mort. Un philosophe ne pouvait alors plus manger du tout.
+
 ## Limites
 
-- **Panne franche** : si un philosophe s'arrête, les jetons qu'il détient disparaissent avec lui. Les demandes qui portent sur ces fourchettes restent bloquées, et les autres philosophes réessaient sans fin de lui envoyer leurs messages.
+- **Jetons détenus par le philosophe en panne** : ils disparaissent avec lui. Un philosophe dont la propre fourchette est restée chez lui ne peut plus manger. Les autres continuent, grâce au délai maximal d'attente.
 - **Redémarrage** : un philosophe qui redémarre recrée son jeton. S'il ne l'avait plus, le jeton existe alors en double. Il faut donc relancer tout le monde ensemble.
-- Ces deux points relèvent de la gestion des pannes (Resilience4j, partie DevOps).
+- **Reprise d'un jeton** : elle suppose que le message n'est jamais arrivé. C'est vrai si le philosophe est arrêté (connexion refusée) ou si le disjoncteur est ouvert. Si le philosophe est vivant mais répond 10 fois de suite après le délai de lecture de 3 s, il a pu recevoir le jeton : il existerait alors en double.
 
 ## Lancement en une commande (un seul terminal)
 
