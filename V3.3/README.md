@@ -2,6 +2,21 @@
 
 Il n'y a plus de superviseur. N philosophes (un microservice Spring Boot chacun) se partagent N fourchettes en s'envoyant des messages HTTP. Le philosophe Pi gère la fourchette Fi : au départ, il détient son **jeton**, qui est le droit exclusif de l'utiliser. Un jeton est unique, donc une fourchette ne peut pas servir à deux philosophes en même temps. Le moniteur ne fait qu'observer.
 
+## Organisation du code
+
+Philosophe (`philosophe/src/main/java/jee/philosophe/`) :
+
+| Package | Classes | Rôle |
+|---|---|---|
+| `jee.philosophe` | `PhilosopheApplication`, `PhilosopherRunner` | Démarrage, boucle penser → demander → manger → rendre |
+| `jee.philosophe.protocol` | `TokenService`, `TokenController`, `Request`, `Token` | Protocole par jetons : demandes, horloge de Lamport, transfert des jetons |
+| `jee.philosophe.kafka` | `EventPublisher`, `Event` | Publication des événements dans le topic Kafka |
+| `jee.philosophe.resilience` | `PeerClient` | Envois vers les autres philosophes avec Retry et CircuitBreaker (Resilience4j) |
+
+Moniteur (`monitor-service/src/main/java/jee/monitor/`) : `MonitorController` (état, violations, API), `Event`, et le package `kafka` : `KafkaEventListener` (lecture du topic) et `KafkaTopicConfig` (création du topic au démarrage).
+
+Configuration : `application.properties` de chaque module (Kafka, et Resilience4j pour le philosophe), `docker-compose.yml` à la racine de `V3.3/`.
+
 ## Protocole (`TokenService`)
 
 - **Choix des fourchettes** : pour chaque repas, Pi demande sa fourchette Fi et une autre fourchette tirée au hasard. Il n'y a pas de contrainte de voisinage.
@@ -34,7 +49,8 @@ Le serveur web traite plusieurs messages en même temps (un thread par requête)
 Le protocole entre philosophes reste en HTTP, comme le sujet l'impose. Les **événements** (HUNGRY, EATING, DONE) passent eux par Kafka, comme au TP3 :
 
 - le philosophe les publie en JSON dans le topic `philosopher-events` (`EventPublisher`, `KafkaTemplate<String, String>`, clé = id du philosophe) ;
-- le moniteur les lit avec `@KafkaListener` (`KafkaEventListener`, groupe `monitor`).
+- le moniteur les lit avec `@KafkaListener` (`KafkaEventListener`, groupe `monitor`) ;
+- le moniteur crée le topic au démarrage, avec une seule partition (`KafkaTopicConfig`, `TopicBuilder`). Sans ça, si un philosophe créait le topic par son premier envoi après l'abonnement du moniteur, celui-ci pouvait ne rien recevoir pendant plusieurs minutes.
 
 Ce que ça change :
 

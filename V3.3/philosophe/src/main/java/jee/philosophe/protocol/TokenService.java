@@ -1,5 +1,8 @@
-package jee.philosophe;
+package jee.philosophe.protocol;
 
+import jee.philosophe.kafka.Event;
+import jee.philosophe.kafka.EventPublisher;
+import jee.philosophe.resilience.PeerClient;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -12,7 +15,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 @Service
-public class TokenService {
+public class    TokenService {
 
     private final int philosopherId;
     private final int philosopherCount;

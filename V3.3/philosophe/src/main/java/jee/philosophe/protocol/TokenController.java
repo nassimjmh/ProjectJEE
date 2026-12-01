@@ -1,4 +1,4 @@
-package jee.philosophe;
+package jee.philosophe.protocol;
 
 import org.springframework.web.bind.annotation.*;
 

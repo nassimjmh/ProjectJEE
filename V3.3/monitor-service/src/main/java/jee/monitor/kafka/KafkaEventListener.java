@@ -1,5 +1,7 @@
-package jee.monitor;
+package jee.monitor.kafka;
 
+import jee.monitor.Event;
+import jee.monitor.MonitorController;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;

@@ -1,4 +1,4 @@
-package jee.philosophe;
+package jee.philosophe.kafka;
 
 import java.util.List;
 

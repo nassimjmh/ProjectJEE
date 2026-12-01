@@ -1,5 +1,6 @@
 package jee.philosophe;
 
+import jee.philosophe.protocol.TokenService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;

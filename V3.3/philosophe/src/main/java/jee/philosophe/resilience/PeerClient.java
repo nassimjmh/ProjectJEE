@@ -1,4 +1,4 @@
-package jee.philosophe;
+package jee.philosophe.resilience;
 
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
@@ -11,6 +11,7 @@ import org.springframework.web.client.RestTemplate;
 public class PeerClient {
 
     private final RestTemplate restTemplate;
+    // resiliencej4
     private final RetryRegistry retryRegistry;
     private final CircuitBreakerRegistry circuitBreakerRegistry;
 

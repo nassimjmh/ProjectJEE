@@ -1,5 +1,8 @@
-package jee.philosophe;
+package jee.philosophe.protocol;
 
+import jee.philosophe.kafka.Event;
+import jee.philosophe.kafka.EventPublisher;
+import jee.philosophe.resilience.PeerClient;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.github.resilience4j.retry.RetryRegistry;
 import org.junit.jupiter.api.Test;
