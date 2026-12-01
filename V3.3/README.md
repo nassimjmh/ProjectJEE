@@ -31,9 +31,11 @@ Limites : les jetons que le philosophe en panne avait en main sont perdus, et un
 
 ## Lancement
 
-Avec Docker, depuis `V3.3/`, Docker Desktop démarré, après avoir compilé les deux modules :
+Avec Docker, depuis `V3.3/`, Docker Desktop démarré :
 
 ```powershell
+cd monitor-service; .\mvnw.cmd clean package -DskipTests; cd ..
+cd philosophe; .\mvnw.cmd clean package -DskipTests; cd ..
 docker compose up -d --build
 ```
 
