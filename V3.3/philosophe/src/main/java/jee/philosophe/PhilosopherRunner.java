@@ -10,11 +10,17 @@ public class PhilosopherRunner implements CommandLineRunner {
 
     private final TokenService tokenService;
     private final boolean autostart;
+    private final long minMs;
+    private final long maxMs;
 
     public PhilosopherRunner(TokenService tokenService,
-                             @Value("${philosopher.autostart:true}") boolean autostart) {
+                             @Value("${philosopher.autostart:true}") boolean autostart,
+                             @Value("${philosopher.min-ms:1000}") long minMs,
+                             @Value("${philosopher.max-ms:3000}") long maxMs) {
         this.tokenService = tokenService;
         this.autostart = autostart;
+        this.minMs = minMs;
+        this.maxMs = maxMs;
     }
 
     @Override
@@ -36,10 +42,10 @@ public class PhilosopherRunner implements CommandLineRunner {
     }
 
     private void think() throws InterruptedException {
-        Thread.sleep((long) (Math.random() * 2000 + 1000));
+        Thread.sleep((long) (Math.random() * (maxMs - minMs) + minMs));
     }
 
     private void eat() throws InterruptedException {
-        Thread.sleep((long) (Math.random() * 2000 + 1000));
+        Thread.sleep((long) (Math.random() * (maxMs - minMs) + minMs));
     }
 }
