@@ -51,7 +51,7 @@ Depuis `V3.3/`, une fois tout lancé :
    ```
 3. Kafka : lire le topic, puis arrêter le moniteur et le relancer, il reprend les événements manqués.
    ```powershell
-   docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic philosopher-events --from-beginning
+   docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic philosopher-events
    docker stop monitor
    docker start monitor
    ```
